@@ -110,20 +110,19 @@ Karena itu repo harus **public** (jangan simpan file rahasia di repo ini;
 
 ### 4a. Unggah ke GitHub
 
-Buat repo kosong di GitHub, misalnya `kasirku`, lalu dari folder ini:
+Repo proyek ini: `https://github.com/cepybung-ai/kasirku`. Dari folder ini:
 
 ```bash
 git init
 git add .
 git commit -m "Versi pertama KasirKu"
 git branch -M main
-git remote add origin https://github.com/USERNAME/kasirku.git
+git remote add origin https://github.com/cepybung-ai/kasirku.git
 git push -u origin main
 ```
 
-Ganti `USERNAME` dengan akun GitHub Anda. Lalu buka
-`lib/services/updater.dart`, ganti `kGithubRepo = 'USERNAME/kasirku'` dengan
-repo Anda, commit, dan push lagi.
+`kGithubRepo` di `lib/services/updater.dart` sudah berisi `cepybung-ai/kasirku`.
+Bila repo dipindah, ganti nilai itu lalu commit dan push lagi.
 
 ### 4b. Buat kunci tanda tangan (sekali saja)
 

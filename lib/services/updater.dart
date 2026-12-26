@@ -7,9 +7,8 @@ import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// Repo GitHub tempat rilis APK berada. Ganti USERNAME dengan akun GitHub Anda.
-/// Contoh: 'budi/kasirku'. Lihat README.
-const String kGithubRepo = 'USERNAME/kasirku';
+/// Repo GitHub tempat rilis APK berada.
+const String kGithubRepo = 'cepybung-ai/kasirku';
 
 /// Nama file APK di setiap rilis GitHub (dibuat oleh workflow rilis).
 const String kApkAssetName = 'kasirku.apk';

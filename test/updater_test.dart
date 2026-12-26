@@ -76,9 +76,10 @@ void main() {
       expect(update, isNull);
     });
 
-    test('null tanpa memanggil jaringan bila repo belum diatur', () async {
+    test('null tanpa memanggil jaringan bila repo kosong', () async {
       var called = false;
       final update = await checkForUpdate(
+        repo: '',
         client: MockClient((_) async {
           called = true;
           return _json({'tag_name': 'v9.9.9'});
