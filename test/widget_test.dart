@@ -3,8 +3,10 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:kasirku/models/product.dart';
 import 'package:kasirku/models/sale.dart';
 import 'package:kasirku/screens/kasir_screen.dart';
+import 'package:kasirku/services/updater.dart';
 import 'package:kasirku/state/store.dart';
 import 'package:kasirku/widgets/receipt_dialog.dart';
+import 'package:kasirku/widgets/update_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _indomie = Product(id: '1', name: 'Indomie', price: 3500, stock: 10);
@@ -82,5 +84,28 @@ void main() {
     expect(receipt.data, contains('Rp 7.000'));
     expect(receipt.data, contains('KEMBALI'));
     expect(receipt.data, contains('Rp 3.000'));
+  });
+
+  testWidgets('Dialog pembaruan menampilkan versi baru dan versi terpasang',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: UpdateDialog(
+            update: AppUpdate(
+              version: '1.2.0',
+              notes: 'Perbaikan laporan',
+              apkUrl: 'https://contoh.id/kasirku.apk',
+            ),
+            currentVersion: '1.0.0',
+          ),
+        ),
+      ),
+    );
+
+    expect(find.textContaining('Versi 1.2.0 sudah tersedia'), findsOneWidget);
+    expect(find.textContaining('Versi terpasang: 1.0.0'), findsOneWidget);
+    expect(find.text('Perbaikan laporan'), findsOneWidget);
+    expect(find.text('Perbarui'), findsOneWidget);
   });
 }

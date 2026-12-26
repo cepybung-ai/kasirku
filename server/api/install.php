@@ -4,78 +4,91 @@
 // Setelah berhasil, HAPUS file install.php dari server.
 require __DIR__ . '/_bootstrap.php';
 
-/** Perintah SQL untuk membuat tabel. */
+/**
+ * Perintah SQL untuk membuat tabel.
+ *
+ * Untuk MySQL, daftar tabel dibaca dari file schema.sql di folder yang sama,
+ * jadi install.php dan schema.sql selalu sama. Untuk SQLite (hanya dipakai
+ * pengujian lokal), struktur tabelnya dibuat sama: kolom, index, dan foreign key.
+ */
 function schema_statements(bool $sqlite): array
 {
-    if ($sqlite) {
-        return [
-            'CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)',
-            'CREATE TABLE IF NOT EXISTS tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL)',
-            'CREATE TABLE IF NOT EXISTS products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, barcode TEXT UNIQUE, price REAL NOT NULL DEFAULT 0, stock REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)',
-            'CREATE TABLE IF NOT EXISTS sales (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, total REAL NOT NULL DEFAULT 0, paid REAL NOT NULL DEFAULT 0, change_amount REAL NOT NULL DEFAULT 0, cashier_id INTEGER)',
-            'CREATE TABLE IF NOT EXISTS sale_items (id INTEGER PRIMARY KEY AUTOINCREMENT, sale_id INTEGER NOT NULL, product_id INTEGER, name TEXT NOT NULL, price REAL NOT NULL DEFAULT 0, qty REAL NOT NULL DEFAULT 0, subtotal REAL NOT NULL DEFAULT 0)',
-        ];
+    if (!$sqlite) {
+        return mysql_schema_statements();
     }
 
     return [
         'CREATE TABLE IF NOT EXISTS users (
-            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-            email VARCHAR(190) NOT NULL,
-            password_hash VARCHAR(255) NOT NULL,
-            created_at DATETIME NOT NULL,
-            PRIMARY KEY (id),
-            UNIQUE KEY users_email_unique (email)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
-
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )',
         'CREATE TABLE IF NOT EXISTS tokens (
-            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-            user_id BIGINT UNSIGNED NOT NULL,
-            token_hash CHAR(64) NOT NULL,
-            expires_at DATETIME NOT NULL,
-            PRIMARY KEY (id),
-            UNIQUE KEY tokens_hash_unique (token_hash),
-            KEY tokens_user_idx (user_id),
-            CONSTRAINT tokens_user_fk FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
-
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            token_hash TEXT NOT NULL UNIQUE,
+            expires_at TEXT NOT NULL
+        )',
+        'CREATE INDEX IF NOT EXISTS tokens_user_idx ON tokens (user_id)',
         'CREATE TABLE IF NOT EXISTS products (
-            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-            name VARCHAR(190) NOT NULL,
-            barcode VARCHAR(100) NULL,
-            price DECIMAL(14,2) NOT NULL DEFAULT 0,
-            stock DECIMAL(14,3) NOT NULL DEFAULT 0,
-            created_at DATETIME NOT NULL,
-            updated_at DATETIME NOT NULL,
-            PRIMARY KEY (id),
-            UNIQUE KEY products_barcode_unique (barcode)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
-
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            barcode TEXT UNIQUE,
+            price REAL NOT NULL DEFAULT 0,
+            stock REAL NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )',
         'CREATE TABLE IF NOT EXISTS sales (
-            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-            created_at DATETIME NOT NULL,
-            total DECIMAL(14,2) NOT NULL DEFAULT 0,
-            paid DECIMAL(14,2) NOT NULL DEFAULT 0,
-            change_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
-            cashier_id BIGINT UNSIGNED NULL,
-            PRIMARY KEY (id),
-            KEY sales_created_at_idx (created_at),
-            CONSTRAINT sales_cashier_fk FOREIGN KEY (cashier_id) REFERENCES users (id) ON DELETE SET NULL
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
-
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            total REAL NOT NULL DEFAULT 0,
+            paid REAL NOT NULL DEFAULT 0,
+            change_amount REAL NOT NULL DEFAULT 0,
+            cashier_id INTEGER REFERENCES users (id) ON DELETE SET NULL
+        )',
+        'CREATE INDEX IF NOT EXISTS sales_created_at_idx ON sales (created_at)',
         'CREATE TABLE IF NOT EXISTS sale_items (
-            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-            sale_id BIGINT UNSIGNED NOT NULL,
-            product_id BIGINT UNSIGNED NULL,
-            name VARCHAR(190) NOT NULL,
-            price DECIMAL(14,2) NOT NULL DEFAULT 0,
-            qty DECIMAL(14,3) NOT NULL DEFAULT 0,
-            subtotal DECIMAL(14,2) NOT NULL DEFAULT 0,
-            PRIMARY KEY (id),
-            KEY sale_items_sale_idx (sale_id),
-            CONSTRAINT sale_items_sale_fk FOREIGN KEY (sale_id) REFERENCES sales (id) ON DELETE CASCADE,
-            CONSTRAINT sale_items_product_fk FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE SET NULL
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sale_id INTEGER NOT NULL REFERENCES sales (id) ON DELETE CASCADE,
+            product_id INTEGER REFERENCES products (id) ON DELETE SET NULL,
+            name TEXT NOT NULL,
+            price REAL NOT NULL DEFAULT 0,
+            qty REAL NOT NULL DEFAULT 0,
+            subtotal REAL NOT NULL DEFAULT 0
+        )',
+        'CREATE INDEX IF NOT EXISTS sale_items_sale_idx ON sale_items (sale_id)',
     ];
+}
+
+/** Baca perintah CREATE TABLE dari schema.sql (MySQL/MariaDB). */
+function mysql_schema_statements(): array
+{
+    $file = __DIR__ . '/schema.sql';
+    if (!is_file($file)) {
+        fail(500, 'File schema.sql tidak ditemukan di folder api. Unggah file itu juga.');
+    }
+
+    $sql = '';
+    foreach (file($file) as $line) {
+        if (preg_match('/^\s*--/', $line)) {
+            continue; // buang baris komentar
+        }
+        $sql .= $line;
+    }
+
+    $statements = [];
+    foreach (explode(';', $sql) as $part) {
+        $part = trim($part);
+        if ($part !== '') {
+            $statements[] = $part;
+        }
+    }
+    if (count($statements) === 0) {
+        fail(500, 'File schema.sql kosong atau tidak valid.');
+    }
+    return $statements;
 }
 
 $config = load_config();

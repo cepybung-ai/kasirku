@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kasirku/services/updater.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 http.Response _json(Object? body, {int status = 200}) => http.Response(
       jsonEncode(body),
@@ -67,6 +68,7 @@ void main() {
     test('null bila belum ada rilis (404)', () async {
       final update = await checkForUpdate(
         repo: 'toko/kasirku',
+        currentVersion: '1.0.0',
         client: MockClient((_) async =>
             _json({'message': 'Not Found'}, status: 404)),
       );
@@ -91,11 +93,44 @@ void main() {
       await expectLater(
         checkForUpdate(
           repo: 'toko/kasirku',
+          currentVersion: '1.0.0',
           client: MockClient((_) async =>
               _json({'message': 'rate limit'}, status: 403)),
         ),
         throwsA(isA<Exception>()),
       );
+    });
+  });
+
+  group('versi aplikasi', () {
+    setUp(() {
+      PackageInfo.setMockInitialValues(
+        appName: 'KasirKu',
+        packageName: 'com.kasirku.kasirku',
+        version: '2.3.4',
+        buildNumber: '9',
+        buildSignature: '',
+      );
+    });
+
+    test('getAppVersion membaca versi dari PackageInfo (pubspec)', () async {
+      expect(await getAppVersion(), '2.3.4');
+    });
+
+    test('checkForUpdate memakai versi aplikasi bila currentVersion null',
+        () async {
+      final newer = await checkForUpdate(
+        repo: 'toko/kasirku',
+        client: MockClient((_) async => _json({'tag_name': 'v2.3.5'})),
+      );
+      expect(newer, isNotNull);
+      expect(newer!.version, '2.3.5');
+
+      final same = await checkForUpdate(
+        repo: 'toko/kasirku',
+        client: MockClient((_) async => _json({'tag_name': 'v2.3.4'})),
+      );
+      expect(same, isNull);
     });
   });
 }

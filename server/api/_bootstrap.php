@@ -72,6 +72,9 @@ function db(): PDO
         if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
             // Semua waktu disimpan dalam UTC.
             $pdo->exec("SET time_zone = '+00:00'");
+        } elseif ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            // SQLite mematikan foreign key secara bawaan; aktifkan agar sama dengan MySQL.
+            $pdo->exec('PRAGMA foreign_keys = ON');
         }
     } catch (PDOException $e) {
         error_log('KasirKu DB: ' . $e->getMessage());

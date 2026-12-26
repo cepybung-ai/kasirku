@@ -1,12 +1,12 @@
 -- ============================================================
 -- KasirKu POS - Tabel database MySQL/MariaDB untuk cPanel
 --
--- File ini hanya untuk cadangan. Cara termudah: buka install.php
--- di browser (lihat README). File install.php membuat tabel-tabel
--- di bawah ini sekaligus membuat akun admin.
+-- File ini adalah SATU-SATUNYA sumber daftar tabel:
+-- 1. install.php membacanya untuk membuat tabel (MySQL).
+-- 2. Bisa juga diimpor manual: cPanel > phpMyAdmin > pilih database >
+--    tab SQL > tempel isi file ini > klik Go.
 --
--- Cara manual: cPanel > phpMyAdmin > pilih database > tab SQL >
--- tempel isi file ini > klik Go.
+-- Jangan hapus file ini dari folder api sebelum install.php dijalankan.
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS users (

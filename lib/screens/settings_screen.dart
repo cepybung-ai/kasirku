@@ -4,10 +4,32 @@ import '../services/updater.dart';
 import '../state/store.dart';
 import '../widgets/update_dialog.dart';
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.store});
 
   final PosStore store;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  String _version = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVersion();
+  }
+
+  Future<void> _loadVersion() async {
+    try {
+      final version = await getAppVersion();
+      if (mounted) setState(() => _version = version);
+    } catch (_) {
+      // Versi hanya informasi tambahan; abaikan bila gagal dibaca.
+    }
+  }
 
   Future<void> _confirmLogout(BuildContext context,
       {required bool changeServer}) async {
@@ -33,19 +55,20 @@ class SettingsScreen extends StatelessWidget {
       ),
     );
     if (confirmed != true) return;
-    await store.logout(keepServer: !changeServer);
+    await widget.store.logout(keepServer: !changeServer);
   }
 
   Future<void> _checkUpdate(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final update = await checkForUpdate();
+      final version = await getAppVersion();
+      final update = await checkForUpdate(currentVersion: version);
       if (!context.mounted) return;
       if (update == null) {
         messenger
           ..hideCurrentSnackBar()
-          ..showSnackBar(const SnackBar(
-            content: Text('Aplikasi sudah versi terbaru ($kAppVersion).'),
+          ..showSnackBar(SnackBar(
+            content: Text('Aplikasi sudah versi terbaru ($version).'),
           ));
       } else {
         await showUpdateDialog(context, update);
@@ -62,6 +85,7 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final store = widget.store;
     return Scaffold(
       appBar: AppBar(title: const Text('Pengaturan')),
       body: ListView(
@@ -112,7 +136,7 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 24),
           Center(
             child: Text(
-              'KasirKu $kAppVersion',
+              _version.isEmpty ? 'KasirKu' : 'KasirKu $_version',
               style: theme.textTheme.bodySmall,
             ),
           ),

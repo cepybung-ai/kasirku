@@ -31,9 +31,9 @@ lib/                         kode aplikasi Flutter
   screens/                   layar: atur server, masuk, kasir, barang, laporan, pengaturan
 server/api/                  API PHP untuk cPanel
   config.example.php         contoh konfigurasi -> salin jadi config.php
+  schema.sql                 daftar tabel MySQL (dibaca install.php; bisa juga untuk phpMyAdmin)
   install.php                buat tabel + akun admin (jalankan sekali, lalu hapus)
   login.php, logout.php, products.php, checkout.php, sales.php
-server/sql/schema.sql        cadangan tabel MySQL (untuk phpMyAdmin)
 .github/workflows/release.yml  build APK bertanda tangan + rilis GitHub otomatis
 android/, ios/               folder platform
 test/                        tes Flutter (keranjang, API, pembaruan, tampilan)
@@ -53,8 +53,8 @@ test/                        tes Flutter (keranjang, API, pembaruan, tampilan)
 1. Buka **File Manager**, masuk ke `public_html`.
 2. Buat folder `api`.
 3. Unggah semua file dari `server/api/` ke folder `api` itu: `_bootstrap.php`,
-   `login.php`, `logout.php`, `products.php`, `checkout.php`, `sales.php`,
-   `install.php`, dan `config.example.php`.
+   `schema.sql`, `login.php`, `logout.php`, `products.php`, `checkout.php`,
+   `sales.php`, `install.php`, dan `config.example.php`.
 4. Salin `config.example.php` menjadi `config.php` di folder yang sama. Edit isinya:
    - `dsn`: `mysql:host=localhost;dbname=kasirku_db;charset=utf8mb4`
      (ganti `kasirku_db` dengan nama database Anda; bila cPanel memakai host
@@ -64,7 +64,7 @@ test/                        tes Flutter (keranjang, API, pembaruan, tampilan)
    - `setup_key`: teks acak panjang pilihan Anda
 5. Buka di browser: `https://domainanda.com/api/install.php`
    Isi kunci setup, email, dan password akun kasir. Klik **Pasang sekarang**.
-   Halaman ini membuat semua tabel dan akun admin.
+   Halaman ini membuat semua tabel (dari `schema.sql`) dan akun admin.
 6. **Hapus `install.php`** dari server setelah berhasil.
 7. Pastikan PHP yang dipakai versi 8.0 atau lebih baru
    (cPanel > **MultiPHP Manager**). Ekstensi `pdo_mysql` biasanya sudah aktif.
@@ -161,9 +161,10 @@ Buat empat secret:
 ### 4d. Rilis versi baru
 
 1. Naikkan versi di `pubspec.yaml`, contoh `version: 1.0.1+2` (angka setelah `+`
-   harus selalu naik).
-2. Ganti `kAppVersion` di `lib/services/updater.dart` menjadi `'1.0.1'`.
-3. Commit, lalu buat tag dan push:
+   harus selalu naik). Versi yang tampil di aplikasi dan dipakai untuk cek
+   pembaruan dibaca otomatis dari nilai `version:` di `pubspec.yaml`, jadi
+   tidak ada angka versi lain yang perlu diubah di kode.
+2. Commit, lalu buat tag dan push:
 
 ```bash
 git add .

@@ -3,18 +3,25 @@ import 'package:material_ui/material_ui.dart';
 import '../services/updater.dart';
 
 /// Tampilkan pemberitahuan pembaruan. Pengguna cukup menekan "Perbarui".
-Future<void> showUpdateDialog(BuildContext context, AppUpdate update) {
-  return showDialog<void>(
+Future<void> showUpdateDialog(BuildContext context, AppUpdate update) async {
+  final currentVersion = await getAppVersion();
+  if (!context.mounted) return;
+  await showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => UpdateDialog(update: update),
+    builder: (_) => UpdateDialog(update: update, currentVersion: currentVersion),
   );
 }
 
 class UpdateDialog extends StatefulWidget {
-  const UpdateDialog({super.key, required this.update});
+  const UpdateDialog({
+    super.key,
+    required this.update,
+    required this.currentVersion,
+  });
 
   final AppUpdate update;
+  final String currentVersion;
 
   @override
   State<UpdateDialog> createState() => _UpdateDialogState();
@@ -74,7 +81,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
           children: [
             Text(
               'Versi ${update.version} sudah tersedia. '
-              'Versi terpasang: $kAppVersion.',
+              'Versi terpasang: ${widget.currentVersion}.',
               style: theme.textTheme.bodyMedium,
             ),
             if (update.notes.isNotEmpty) ...[

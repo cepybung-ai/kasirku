@@ -4,10 +4,8 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
-
-/// Versi aplikasi ini. Samakan dengan versi di pubspec.yaml (angka sebelum "+").
-const String kAppVersion = '1.0.0';
 
 /// Repo GitHub tempat rilis APK berada. Ganti USERNAME dengan akun GitHub Anda.
 /// Contoh: 'budi/kasirku'. Lihat README.
@@ -15,6 +13,15 @@ const String kGithubRepo = 'USERNAME/kasirku';
 
 /// Nama file APK di setiap rilis GitHub (dibuat oleh workflow rilis).
 const String kApkAssetName = 'kasirku.apk';
+
+/// Versi aplikasi yang sedang terpasang.
+///
+/// Dibaca otomatis dari pubspec.yaml saat build (lewat package_info_plus),
+/// jadi tidak ada angka versi yang perlu diubah manual di kode.
+Future<String> getAppVersion() async {
+  final info = await PackageInfo.fromPlatform();
+  return info.version;
+}
 
 class AppUpdate {
   const AppUpdate({
@@ -54,18 +61,23 @@ List<int> _versionParts(String version) {
 
 /// Periksa rilis terbaru di GitHub.
 ///
+/// [currentVersion] boleh dikosongkan; bila null, versi aplikasi terpasang
+/// dibaca otomatis lewat [getAppVersion].
+///
 /// Hasil null berarti tidak ada pembaruan (atau repo belum diatur).
 /// Kesalahan jaringan dilempar sebagai Exception, supaya pemanggil bisa
 /// memilih diam (cek otomatis) atau memberi tahu pengguna (cek manual).
 Future<AppUpdate?> checkForUpdate({
   String repo = kGithubRepo,
-  String currentVersion = kAppVersion,
+  String? currentVersion,
   http.Client? client,
   Duration timeout = const Duration(seconds: 10),
 }) async {
   if (repo.trim().isEmpty || repo.startsWith('USERNAME/')) {
     return null; // Repo belum diatur di lib/services/updater.dart.
   }
+
+  final version = currentVersion ?? await getAppVersion();
 
   final httpClient = client ?? http.Client();
   final http.Response res;
@@ -92,7 +104,7 @@ Future<AppUpdate?> checkForUpdate({
   }
 
   final tag = (data['tag_name'] ?? '').toString();
-  if (tag.isEmpty || compareVersions(tag, currentVersion) <= 0) {
+  if (tag.isEmpty || compareVersions(tag, version) <= 0) {
     return null;
   }
 
