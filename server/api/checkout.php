@@ -28,6 +28,20 @@ if ($saleUuid !== '' && !preg_match('/^[A-Za-z0-9._-]{8,36}$/', $saleUuid)) {
     fail(400, 'ID transaksi (uuid) tidak valid.');
 }
 
+// Waktu transaksi dari HP (penting untuk penjualan offline yang disinkronkan).
+$saleCreatedAt = null;
+$createdRaw = trim((string) ($body['created_at'] ?? ''));
+if ($createdRaw !== '') {
+    $createdTs = strtotime($createdRaw);
+    if ($createdTs === false) {
+        fail(400, 'Waktu transaksi tidak valid.');
+    }
+    if ($createdTs > time() + 86400) {
+        fail(400, 'Waktu transaksi tidak boleh di masa depan.');
+    }
+    $saleCreatedAt = gmdate('Y-m-d H:i:s', $createdTs);
+}
+
 $parsedItems = [];
 foreach ($items as $item) {
     if (!is_array($item)) {
@@ -135,14 +149,15 @@ try {
     }
     $change = round($paid - $total, 2);
     $now = now_utc();
+    $createdAt = $saleCreatedAt ?? $now;
     if ($saleUuid === '') {
         $saleUuid = uuid_v4();
     }
 
     $pdo->prepare(
-        'INSERT INTO sales (store_id, uuid, created_at, total, paid, change_amount, cashier_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)'
-    )->execute([$storeId, $saleUuid, $now, $total, $paid, $change, $auth['user_id']]);
+        'INSERT INTO sales (store_id, uuid, created_at, updated_at, total, paid, change_amount, cashier_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([$storeId, $saleUuid, $createdAt, $now, $total, $paid, $change, $auth['user_id']]);
     $saleId = (int) $pdo->lastInsertId();
 
     $insertItem = $pdo->prepare(

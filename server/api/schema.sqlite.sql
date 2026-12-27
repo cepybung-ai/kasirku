@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS sales (
   store_id INTEGER NOT NULL REFERENCES stores (id) ON DELETE CASCADE,
   uuid TEXT NOT NULL,
   created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
   total REAL NOT NULL DEFAULT 0,
   paid REAL NOT NULL DEFAULT 0,
   change_amount REAL NOT NULL DEFAULT 0,
@@ -109,6 +110,7 @@ CREATE TABLE IF NOT EXISTS sales (
   UNIQUE (store_id, uuid)
 );
 CREATE INDEX IF NOT EXISTS sales_store_created_idx ON sales (store_id, created_at);
+CREATE INDEX IF NOT EXISTS sales_store_updated_idx ON sales (store_id, updated_at);
 
 CREATE TABLE IF NOT EXISTS sale_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

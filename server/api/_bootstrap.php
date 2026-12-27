@@ -550,7 +550,7 @@ function sale_items_for(PDO $pdo, int $storeId, array $saleIds): array
 function sale_response(PDO $pdo, int $storeId, int $saleId): array
 {
     $stmt = $pdo->prepare(
-        'SELECT id, uuid, created_at, total, paid, change_amount FROM sales WHERE id = ? AND store_id = ?'
+        'SELECT id, uuid, created_at, updated_at, total, paid, change_amount FROM sales WHERE id = ? AND store_id = ?'
     );
     $stmt->execute([$saleId, $storeId]);
     $sale = $stmt->fetch();
@@ -562,6 +562,7 @@ function sale_response(PDO $pdo, int $storeId, int $saleId): array
         'id' => (int) $sale['id'],
         'uuid' => $sale['uuid'],
         'created_at' => iso_utc($sale['created_at']),
+        'updated_at' => iso_utc($sale['updated_at']),
         'total' => (float) $sale['total'],
         'paid' => (float) $sale['paid'],
         'change' => (float) $sale['change_amount'],

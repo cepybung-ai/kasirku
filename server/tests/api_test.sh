@@ -168,11 +168,16 @@ echo "== Checkout, stok & idempotensi"
 request POST /checkout.php "$TOKEN_A" "{\"items\":[{\"product_uuid\":\"$UUID_A1\",\"qty\":0.0001}],\"paid\":1}"
 assert_status "qty super kecil ditolak" 400
 
-request POST /checkout.php "$TOKEN_A" "{\"items\":[{\"product_uuid\":\"$UUID_A1\",\"qty\":3}],\"paid\":20000,\"uuid\":\"sale-a-0001\"}"
+request POST /checkout.php "$TOKEN_A" "{\"items\":[{\"product_uuid\":\"$UUID_A1\",\"qty\":1}],\"paid\":5000,\"created_at\":\"2099-01-01T00:00:00Z\"}"
+assert_status "created_at masa depan ditolak" 400
+
+CREATED_AT="$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)"
+request POST /checkout.php "$TOKEN_A" "{\"items\":[{\"product_uuid\":\"$UUID_A1\",\"qty\":3}],\"paid\":20000,\"uuid\":\"sale-a-0001\",\"created_at\":\"$CREATED_AT\"}"
 assert_status "checkout A" 200
 SALE_A1="$(jq_get id)"
 assert_eq "total checkout" "10500" "$(jq_get total)"
 assert_eq "kembalian" "9500" "$(jq_get change)"
+assert_eq "created_at dari klien dipakai" "$(date -u -d "$CREATED_AT" +%Y-%m-%dT%H:%M:%S+00:00)" "$(jq_get created_at)"
 ITEM_COUNT="$(php -r '$d=json_decode(file_get_contents($argv[1]),true); echo count($d["items"]);' "$BODY_FILE")"
 assert_eq "item penjualan" "1" "$ITEM_COUNT"
 
@@ -197,6 +202,19 @@ assert_eq "satu transaksi tersimpan" "1" "$(BODY="$BODY" php -r 'echo count(json
 request GET "/sales.php?from=2026-12-01T00:00:00Z&to=2027-01-31T00:00:00Z" "$TOKEN_B" ""
 assert_status "laporan penjualan B" 200
 assert_eq "penjualan A tidak terlihat B" "[]" "$BODY"
+
+SINCE_1H="$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)"
+request GET "/sales.php?since=$SINCE_1H" "$TOKEN_A" ""
+assert_status "sinkron penjualan since" 200
+assert_eq "sale baru muncul di since" "1" "$(BODY="$BODY" php -r 'echo count(json_decode(getenv("BODY"),true));')"
+assert_eq "sale since punya updated_at" "1" "$(BODY="$BODY" php -r '$d=json_decode(getenv("BODY"),true); echo empty($d[0]["updated_at"]) ? 0 : 1;')"
+
+request GET "/sales.php?since=2099-01-01T00:00:00Z" "$TOKEN_A" ""
+assert_status "sinkron penjualan since masa depan" 200
+assert_eq "tidak ada sale setelah since masa depan" "[]" "$BODY"
+
+request GET "/sales.php" "$TOKEN_A" ""
+assert_status "sales tanpa parameter ditolak" 400
 
 echo "== Kasir & cabut perangkat"
 request POST /cashiers.php "$TOKEN_A" '{"name":"Kasir Satu","username":"kasir1","pin":"1234"}'

@@ -127,6 +127,7 @@ CREATE TABLE IF NOT EXISTS sales (
   store_id BIGINT UNSIGNED NOT NULL,
   uuid CHAR(36) NOT NULL,
   created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
   total DECIMAL(14,2) NOT NULL DEFAULT 0,
   paid DECIMAL(14,2) NOT NULL DEFAULT 0,
   change_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
@@ -134,6 +135,7 @@ CREATE TABLE IF NOT EXISTS sales (
   PRIMARY KEY (id),
   UNIQUE KEY sales_store_uuid_unique (store_id, uuid),
   KEY sales_store_created_idx (store_id, created_at),
+  KEY sales_store_updated_idx (store_id, updated_at),
   CONSTRAINT sales_store_fk FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE,
   CONSTRAINT sales_cashier_fk FOREIGN KEY (cashier_id) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
