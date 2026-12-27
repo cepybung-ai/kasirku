@@ -1,56 +1,123 @@
 <?php
-// POST /checkout.php  {items: [{product_id, qty}], paid}
+// POST /checkout.php
+// Body: {uuid?, items: [{product_uuid|product_id, qty}], paid}
 // Cek stok, kurangi stok, dan simpan penjualan dalam satu transaksi database.
+// uuid opsional dari aplikasi untuk idempotensi sinkronisasi: bila uuid yang
+// sama dikirim ulang, penjualan lama yang dikembalikan (tidak dobel).
 require __DIR__ . '/_bootstrap.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     fail(405, 'Metode tidak didukung.');
 }
-$user = require_auth();
+$auth = require_cloud();
+$pdo = db();
+$storeId = $auth['store_id'];
 
 $body = json_body();
 $items = $body['items'] ?? null;
-$paid = $body['paid'] ?? null;
+$paidRaw = $body['paid'] ?? null;
 if (!is_array($items) || count($items) === 0) {
     fail(400, 'Keranjang kosong.');
 }
-if (!is_numeric($paid) || (float) $paid < 0) {
+if (!is_numeric($paidRaw) || (float) $paidRaw < 0) {
     fail(400, 'Jumlah bayar tidak valid.');
 }
 
-// Gabungkan barang dengan id sama, lalu urutkan id supaya urutan kunci baris
-// selalu sama (mencegah deadlock bila 2 kasir menjual bersamaan).
-$qtyById = [];
+$saleUuid = trim((string) ($body['uuid'] ?? ''));
+if ($saleUuid !== '' && !preg_match('/^[A-Za-z0-9._-]{8,36}$/', $saleUuid)) {
+    fail(400, 'ID transaksi (uuid) tidak valid.');
+}
+
+$parsedItems = [];
 foreach ($items as $item) {
     if (!is_array($item)) {
         fail(400, 'Data keranjang tidak valid.');
     }
-    $productId = (int) ($item['product_id'] ?? 0);
-    $qty = $item['qty'] ?? null;
-    if ($productId <= 0 || !is_numeric($qty) || (float) $qty <= 0) {
+    $qtyRaw = $item['qty'] ?? null;
+    if (!is_numeric($qtyRaw)) {
         fail(400, 'Jumlah barang tidak valid.');
     }
-    $qtyById[$productId] = round(($qtyById[$productId] ?? 0) + (float) $qty, 3);
+    $qty = round((float) $qtyRaw, 3);
+    if ($qty <= 0) {
+        fail(400, 'Jumlah barang tidak valid.');
+    }
+
+    $productUuid = trim((string) ($item['product_uuid'] ?? $item['uuid'] ?? ''));
+    if ($productUuid !== '') {
+        $parsedItems[] = ['uuid' => $productUuid, 'qty' => $qty];
+    } else {
+        $productId = (int) ($item['product_id'] ?? 0);
+        if ($productId <= 0) {
+            fail(400, 'Barang di keranjang tidak valid.');
+        }
+        $parsedItems[] = ['id' => $productId, 'qty' => $qty];
+    }
 }
-ksort($qtyById);
 
-$pdo = db();
+$paid = round((float) $paidRaw, 2);
+
+// Idempotensi: transaksi dengan uuid sama sudah pernah tersimpan.
+if ($saleUuid !== '') {
+    $existingId = find_sale_id_by_uuid($pdo, $storeId, $saleUuid);
+    if ($existingId !== null) {
+        respond(200, sale_response($pdo, $storeId, $existingId));
+    }
+}
+
 $sqlite = is_sqlite($pdo);
-$paid = round((float) $paid, 2);
 $pdo->beginTransaction();
-
 try {
-    $total = 0.0;
-    $lines = [];
-
-    foreach ($qtyById as $productId => $qty) {
-        $sql = 'SELECT id, name, price, stock FROM products WHERE id = ?' . ($sqlite ? '' : ' FOR UPDATE');
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute([$productId]);
-        $product = $stmt->fetch();
-        if ($product === false) {
+    // Kumpulkan id produk (tanpa lock) lalu kunci semua baris terurut id
+    // supaya dua kasir yang menjual bersamaan tidak saling deadlock.
+    $qtyById = [];
+    foreach ($parsedItems as $item) {
+        if (isset($item['uuid'])) {
+            $stmt = $pdo->prepare(
+                'SELECT id FROM products WHERE store_id = ? AND uuid = ? AND deleted_at IS NULL'
+            );
+            $stmt->execute([$storeId, $item['uuid']]);
+        } else {
+            $stmt = $pdo->prepare(
+                'SELECT id FROM products WHERE store_id = ? AND id = ? AND deleted_at IS NULL'
+            );
+            $stmt->execute([$storeId, $item['id']]);
+        }
+        $productId = $stmt->fetchColumn();
+        if ($productId === false) {
             throw new DomainException('Ada barang yang sudah dihapus. Muat ulang data barang.');
         }
+        $productId = (int) $productId;
+        $qtyById[$productId] = round(($qtyById[$productId] ?? 0) + $item['qty'], 3);
+    }
+    if (count($qtyById) === 0) {
+        throw new DomainException('Keranjang kosong.');
+    }
+    ksort($qtyById);
+    foreach ($qtyById as $qty) {
+        if ($qty <= 0) {
+            throw new DomainException('Jumlah barang tidak valid.');
+        }
+    }
+
+    $ids = array_keys($qtyById);
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $lockSql = 'SELECT id, uuid, name, price, stock, deleted_at FROM products
+                WHERE store_id = ? AND id IN (' . $placeholders . ')
+                ORDER BY id' . ($sqlite ? '' : ' FOR UPDATE');
+    $stmt = $pdo->prepare($lockSql);
+    $stmt->execute(array_merge([$storeId], $ids));
+    $rows = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $rows[(int) $row['id']] = $row;
+    }
+
+    $total = 0.0;
+    $lines = [];
+    foreach ($qtyById as $productId => $qty) {
+        if (!isset($rows[$productId]) || $rows[$productId]['deleted_at'] !== null) {
+            throw new DomainException('Ada barang yang sudah dihapus. Muat ulang data barang.');
+        }
+        $product = $rows[$productId];
         if ((float) $product['stock'] + 1e-9 < $qty) {
             throw new DomainException(sprintf(
                 'Stok %s tidak cukup (sisa %s).',
@@ -67,14 +134,23 @@ try {
         throw new DomainException('Uang diterima kurang dari total.');
     }
     $change = round($paid - $total, 2);
-    $now = gmdate('Y-m-d H:i:s');
+    $now = now_utc();
+    if ($saleUuid === '') {
+        $saleUuid = uuid_v4();
+    }
 
-    $pdo->prepare('INSERT INTO sales (created_at, total, paid, change_amount, cashier_id) VALUES (?, ?, ?, ?, ?)')
-        ->execute([$now, $total, $paid, $change, $user['id']]);
+    $pdo->prepare(
+        'INSERT INTO sales (store_id, uuid, created_at, total, paid, change_amount, cashier_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )->execute([$storeId, $saleUuid, $now, $total, $paid, $change, $auth['user_id']]);
     $saleId = (int) $pdo->lastInsertId();
 
-    $insertItem = $pdo->prepare('INSERT INTO sale_items (sale_id, product_id, name, price, qty, subtotal) VALUES (?, ?, ?, ?, ?, ?)');
-    $updateStock = $pdo->prepare('UPDATE products SET stock = stock - ?, updated_at = ? WHERE id = ?');
+    $insertItem = $pdo->prepare(
+        'INSERT INTO sale_items (sale_id, product_id, name, price, qty, subtotal) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    $updateStock = $pdo->prepare(
+        'UPDATE products SET stock = stock - ?, updated_at = ? WHERE id = ? AND store_id = ?'
+    );
 
     foreach ($lines as $line) {
         $product = $line['product'];
@@ -86,24 +162,27 @@ try {
             $line['qty'],
             $line['subtotal'],
         ]);
-        $updateStock->execute([$line['qty'], $now, (int) $product['id']]);
+        $updateStock->execute([$line['qty'], $now, (int) $product['id'], $storeId]);
     }
 
     $pdo->commit();
 } catch (DomainException $e) {
-    $pdo->rollBack();
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     fail(400, $e->getMessage());
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
+    // Balapan dua permintaan dengan uuid sama: kembalikan yang sudah tersimpan.
+    if ($e instanceof PDOException && $saleUuid !== '') {
+        $existingId = find_sale_id_by_uuid($pdo, $storeId, $saleUuid);
+        if ($existingId !== null) {
+            respond(200, sale_response($pdo, $storeId, $existingId));
+        }
+    }
     throw $e;
 }
 
-respond(200, [
-    'id' => $saleId,
-    'created_at' => gmdate('c', strtotime($now . ' UTC')),
-    'total' => $total,
-    'paid' => $paid,
-    'change' => $change,
-]);
+respond(200, sale_response($pdo, $storeId, $saleId));

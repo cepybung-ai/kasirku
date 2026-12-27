@@ -1,0 +1,11 @@
+# Teruskan header Authorization ke PHP (penting untuk PHP-FPM/CGI di cPanel).
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+</IfModule>
+
+# Jangan layani file internal/skema lewat web.
+<FilesMatch "^(config\.php|_bootstrap\.php|schema.*\.sql)$">
+  Require all denied
+</FilesMatch>

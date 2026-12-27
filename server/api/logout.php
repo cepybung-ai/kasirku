@@ -1,5 +1,5 @@
 <?php
-// POST /logout.php  (header Authorization: Bearer ...)  ->  hapus token
+// POST /logout.php  (header Authorization: Bearer ...)  -> hapus token
 require __DIR__ . '/_bootstrap.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {

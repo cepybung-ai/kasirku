@@ -1,75 +1,16 @@
 <?php
-// Buka file ini sekali di browser untuk membuat tabel database dan akun admin.
+// Buka file ini sekali di browser untuk membuat semua tabel database.
 // Alamat: https://domainanda.com/api/install.php
 // Setelah berhasil, HAPUS file install.php dari server.
+// Akun toko dibuat lewat trial.php (dari aplikasi), bukan di sini.
 require __DIR__ . '/_bootstrap.php';
 
-/**
- * Perintah SQL untuk membuat tabel.
- *
- * Untuk MySQL, daftar tabel dibaca dari file schema.sql di folder yang sama,
- * jadi install.php dan schema.sql selalu sama. Untuk SQLite (hanya dipakai
- * pengujian lokal), struktur tabelnya dibuat sama: kolom, index, dan foreign key.
- */
-function schema_statements(bool $sqlite): array
+/** Pecah file .sql menjadi perintah-perintah SQL. */
+function schema_statements(string $file): array
 {
-    if (!$sqlite) {
-        return mysql_schema_statements();
-    }
-
-    return [
-        'CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            email TEXT NOT NULL UNIQUE,
-            password_hash TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        )',
-        'CREATE TABLE IF NOT EXISTS tokens (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-            token_hash TEXT NOT NULL UNIQUE,
-            expires_at TEXT NOT NULL
-        )',
-        'CREATE INDEX IF NOT EXISTS tokens_user_idx ON tokens (user_id)',
-        'CREATE TABLE IF NOT EXISTS products (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            barcode TEXT UNIQUE,
-            price REAL NOT NULL DEFAULT 0,
-            stock REAL NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        )',
-        'CREATE TABLE IF NOT EXISTS sales (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            created_at TEXT NOT NULL,
-            total REAL NOT NULL DEFAULT 0,
-            paid REAL NOT NULL DEFAULT 0,
-            change_amount REAL NOT NULL DEFAULT 0,
-            cashier_id INTEGER REFERENCES users (id) ON DELETE SET NULL
-        )',
-        'CREATE INDEX IF NOT EXISTS sales_created_at_idx ON sales (created_at)',
-        'CREATE TABLE IF NOT EXISTS sale_items (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sale_id INTEGER NOT NULL REFERENCES sales (id) ON DELETE CASCADE,
-            product_id INTEGER REFERENCES products (id) ON DELETE SET NULL,
-            name TEXT NOT NULL,
-            price REAL NOT NULL DEFAULT 0,
-            qty REAL NOT NULL DEFAULT 0,
-            subtotal REAL NOT NULL DEFAULT 0
-        )',
-        'CREATE INDEX IF NOT EXISTS sale_items_sale_idx ON sale_items (sale_id)',
-    ];
-}
-
-/** Baca perintah CREATE TABLE dari schema.sql (MySQL/MariaDB). */
-function mysql_schema_statements(): array
-{
-    $file = __DIR__ . '/schema.sql';
     if (!is_file($file)) {
-        fail(500, 'File schema.sql tidak ditemukan di folder api. Unggah file itu juga.');
+        fail(500, 'File skema tidak ditemukan: ' . basename($file));
     }
-
     $sql = '';
     foreach (file($file) as $line) {
         if (preg_match('/^\s*--/', $line)) {
@@ -77,16 +18,12 @@ function mysql_schema_statements(): array
         }
         $sql .= $line;
     }
-
     $statements = [];
     foreach (explode(';', $sql) as $part) {
         $part = trim($part);
         if ($part !== '') {
             $statements[] = $part;
         }
-    }
-    if (count($statements) === 0) {
-        fail(500, 'File schema.sql kosong atau tidak valid.');
     }
     return $statements;
 }
@@ -95,38 +32,24 @@ $config = load_config();
 $configuredKey = (string) ($config['setup_key'] ?? '');
 $error = null;
 $done = false;
-$doneEmail = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $inputKey = (string) ($_POST['key'] ?? '');
-    $email = strtolower(trim((string) ($_POST['email'] ?? '')));
-    $password = (string) ($_POST['password'] ?? '');
-
     if ($configuredKey === '' || $configuredKey === 'ganti-dengan-kunci-rahasia-acak'
         || !hash_equals($configuredKey, $inputKey)) {
         $error = 'Kunci setup salah. Isi setup_key di config.php, lalu pakai kunci yang sama.';
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $error = 'Email tidak valid.';
-    } elseif (strlen($password) < 6) {
-        $error = 'Password minimal 6 karakter.';
     } else {
-        $pdo = db();
-        foreach (schema_statements(is_sqlite($pdo)) as $sql) {
-            $pdo->exec($sql);
+        try {
+            $pdo = db();
+            $schemaFile = is_sqlite($pdo) ? __DIR__ . '/schema.sqlite.sql' : __DIR__ . '/schema.sql';
+            foreach (schema_statements($schemaFile) as $statement) {
+                $pdo->exec($statement);
+            }
+            $done = true;
+        } catch (Throwable $e) {
+            error_log('KasirKu install: ' . $e->getMessage());
+            $error = 'Gagal membuat tabel: ' . $e->getMessage();
         }
-        $stmt = $pdo->prepare('SELECT id FROM users WHERE email = ?');
-        $stmt->execute([$email]);
-        $existing = $stmt->fetch();
-        $hash = password_hash($password, PASSWORD_DEFAULT);
-        if ($existing) {
-            $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
-                ->execute([$hash, $existing['id']]);
-        } else {
-            $pdo->prepare('INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)')
-                ->execute([$email, $hash, gmdate('Y-m-d H:i:s')]);
-        }
-        $done = true;
-        $doneEmail = $email;
     }
 }
 
@@ -140,7 +63,7 @@ $esc = function (string $text): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pasang KasirKu</title>
+<title>Pasang KasirKu Cloud</title>
 <style>
   body { font-family: system-ui, sans-serif; max-width: 460px; margin: 32px auto; padding: 0 16px; color: #1f2937; }
   h1 { font-size: 22px; }
@@ -153,24 +76,19 @@ $esc = function (string $text): string {
 </style>
 </head>
 <body>
-<h1>Pasang KasirKu</h1>
+<h1>Pasang KasirKu Cloud</h1>
 <?php if ($done): ?>
-  <div class="ok">
-    <strong>Selesai.</strong> Tabel database sudah dibuat dan akun <strong><?= $esc($doneEmail) ?></strong> sudah aktif.
-  </div>
+  <div class="ok"><strong>Selesai.</strong> Semua tabel database sudah dibuat.</div>
   <p class="note">Penting: hapus file <code>install.php</code> dari server sekarang.
-  Lalu buka aplikasi KasirKu, isi alamat server <code>https://domainanda.com/api</code>, dan masuk dengan akun tadi.</p>
+  Akun toko dibuat dari aplikasi lewat menu coba trial cloud (14 hari), atau untuk pengujian
+  lewat endpoint <code>trial.php</code>.</p>
 <?php else: ?>
-  <p class="note">Halaman ini membuat tabel database dan satu akun untuk masuk ke aplikasi.
-  Jalankan sekali saja, lalu hapus file ini dari server.</p>
+  <p class="note">Halaman ini membuat semua tabel database multi-tenant yang dipakai
+  KasirKu Cloud. Jalankan sekali saja, lalu hapus file ini dari server.</p>
   <?php if ($error !== null): ?><div class="error"><?= $esc($error) ?></div><?php endif; ?>
   <form method="post" action="install.php">
     <label for="key">Kunci setup (setup_key di config.php)</label>
     <input id="key" name="key" type="password" required>
-    <label for="email">Email akun</label>
-    <input id="email" name="email" type="email" required>
-    <label for="password">Password (minimal 6 karakter)</label>
-    <input id="password" name="password" type="password" minlength="6" required>
     <button type="submit">Pasang sekarang</button>
   </form>
 <?php endif; ?>
